@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sec24-alert-mega-pipeline"
+version = "0.1.0"
+description = "告警聚合检索 mega pipeline with accuracy, latency, size, throughput, consistency, robustness, determinism, reporting, configuration, audit, migration and replay targets"
+requires-python = ">=3.9"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
