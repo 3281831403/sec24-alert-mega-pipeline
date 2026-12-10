@@ -1,9 +1,11 @@
 """Hit scoring and ordering.
 
-Every hit carries an integer ``score``.  The score is derived from the record
-timestamp, and hits are ordered by descending score with the record identifier
-as the tie breaker.  Keeping the comparison in one place means a stage that
-wants to present hits never has to repeat the reversed flags.
+Every hit carries an integer ``score``.  The score combines the severity rank
+with the record timestamp so a more severe event always outranks a milder one
+regardless of time: ``rank * 10_000_000_000 + ts``.  Hits are ordered by
+descending score with the record identifier as the tie breaker.  Keeping the
+comparison in one place means a stage that wants to present hits never has to
+repeat the reversed flags.
 """
 
 from __future__ import annotations
@@ -19,8 +21,8 @@ def severity_rank(severity):
 
 
 def score(record):
-    """Score a record."""
-    return int(record["ts"])
+    """Score a record from its severity rank and timestamp."""
+    return RANK.get(record["severity"], 0) * SEVERITY_SCALE + int(record["ts"])
 
 
 def make_hit(record, value=None):

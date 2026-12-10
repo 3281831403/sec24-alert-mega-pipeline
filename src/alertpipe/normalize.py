@@ -7,8 +7,11 @@ violates several rules is counted under exactly one code:
     bad_ts, bad_signature, bad_severity, bad_source, bad_destination,
     empty_summary, long_summary
 
-Severity spelling is folded to lower case.  Addresses are checked as four
-decimal octets, each between 0 and 255.  Summaries are trimmed.
+Severity spelling is folded to lower case and the collector shorthands
+``warn``, ``crit``, ``err``, ``alert``, ``info`` and ``notice`` are mapped to
+the canonical level names.  Addresses must be four decimal octets, each between
+0 and 255; the canonical spelling strips leading zeros.  Summaries have their
+whitespace collapsed and trimmed.
 
 One unit is charged per row.
 """
@@ -25,38 +28,51 @@ SUMMARY_MAX = 100
 
 _TS = re.compile(r"[0-9]{10}\Z")
 _SIGNATURE = re.compile(r"\d{1,3}(?:\.\d{1,3}){1,3}\Z")
-_ADDRESS = re.compile(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\Z")
+_OCTET = re.compile(r"[0-9]{1,3}\Z")
+_WHITESPACE = re.compile(r"\s+")
 
-SYNONYMS = {}
+SYNONYMS = {
+    "warn": "medium",
+    "crit": "critical",
+    "err": "high",
+    "alert": "high",
+    "info": "low",
+    "notice": "low",
+}
 
 
 def canonical_severity(text):
     """Fold a severity spelling; ``""`` when it names no known level."""
     if not isinstance(text, str):
         return ""
-    name = text.lower()
+    name = text.strip().lower()
     name = SYNONYMS.get(name, name)
     return name if name in RANK else ""
 
 
 def canonical_address(text):
-    """Return the address text when it is a dotted quad, else ``""``."""
+    """Return the canonical dotted quad, or ``""`` when the text is not one."""
     if not isinstance(text, str):
         return ""
-    match = _ADDRESS.match(text)
-    if match is None:
+    parts = text.split(".")
+    if len(parts) != 4:
         return ""
-    for group in match.groups():
-        if int(group) > 255:
+    out = []
+    for part in parts:
+        if not _OCTET.match(part):
             return ""
-    return text
+        value = int(part)
+        if value > 255:
+            return ""
+        out.append(str(value))
+    return ".".join(out)
 
 
 def clean_summary(text):
-    """Trim the ends of a summary."""
+    """Trim the ends and collapse interior whitespace of a summary."""
     if not isinstance(text, str):
         return ""
-    return text.strip()
+    return _WHITESPACE.sub(" ", text.strip())
 
 
 def normalize_row(row):

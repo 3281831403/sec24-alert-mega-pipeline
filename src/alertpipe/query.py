@@ -1,17 +1,18 @@
 """Condition validation and hit assembly.
 
-A condition is ``{"signature", "min_severity", "limit", "window"}``.  Validation
-is kept shallow on purpose: the caller is the search entry point, the entries
-are already typed there, and a deep check would duplicate the work.  What
-validation does guarantee is that a condition reaching :func:`run` carries a
-signature, a known severity name and an integer limit.
+A condition is ``{"signature", "min_severity", "limit", "window"}``.
+Validation is strict: the mapping must carry exactly the four documented
+entries, the signature must spell a dotted numeric identifier, the severity
+floor must name a known level, the limit must be a positive integer not above
+the configured ceiling, and the window must be an integer inside the allowed
+range.  A refused condition changes no state in the pipeline.
 
-Assembly walks the record table, keeps the records whose signature matches,
-orders the result newest first and trims to the limit before the severity floor
-is applied, so a floor never has to look at more entries than the caller asked
-for.
+Assembly walks the signature posting rather than the whole table, keeps the
+records that pass the severity floor and the relative window, orders them with
+the shared scoring rule and trims to the limit.
 
-One unit is charged per record examined.
+One unit is charged per candidate examined; a cache resident answer is
+returned free.
 """
 
 from __future__ import annotations
@@ -30,33 +31,42 @@ FIELDS = ("signature", "min_severity", "limit", "window")
 _SIGNATURE = re.compile(r"\d{1,3}(?:\.\d{1,3}){1,3}\Z")
 
 
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def validate(spec, config=None):
     """Return ``(ok, reason)`` for a condition."""
     if not isinstance(spec, dict):
         return False, "bad_spec"
-    if "signature" not in spec or "limit" not in spec:
+    if set(spec) != set(FIELDS):
         return False, "bad_keys"
 
     signature = spec["signature"]
-    if not isinstance(signature, str) or not signature:
+    if not isinstance(signature, str) or not _SIGNATURE.match(signature):
         return False, "bad_signature"
 
-    floor = spec.get("min_severity")
+    floor = spec["min_severity"]
     if not isinstance(floor, str) or floor not in RANK:
         return False, "bad_severity"
 
     limit = spec["limit"]
-    if isinstance(limit, bool) or not isinstance(limit, int):
+    ceiling = LIMIT_MAX
+    if config is not None:
+        ceiling = int(config.get("limit_max", LIMIT_MAX))
+    if not _is_int(limit) or limit < 1 or limit > ceiling:
         return False, "bad_limit"
-    if limit < 1 or limit > 99:
-        return False, "bad_limit"
+
+    window = spec["window"]
+    if not _is_int(window) or window < WINDOW_MIN or window > WINDOW_MAX:
+        return False, "bad_window"
 
     return True, ""
 
 
 def cutoff_for(index, spec):
     """Oldest timestamp a record may carry and still be in the window."""
-    return int(index.get("newest", 0)) - int(spec.get("window", 86400))
+    return int(index.get("newest", 0)) - int(spec.get("window", WINDOW_MAX))
 
 
 def run(index, cache, spec, meter=None):
@@ -65,20 +75,22 @@ def run(index, cache, spec, meter=None):
     signature = spec["signature"]
     floor = RANK[spec["min_severity"]]
     limit = spec["limit"]
-    cache_key = (signature, limit)
+    cutoff = cutoff_for(index, spec)
+    cache_key = (signature, spec["min_severity"], limit, spec["window"])
 
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
 
+    records = index["records"]
     hits = []
-    for record in index["records"]:
+    for record_id in index["postings"].get(signature, ()):
         meter.charge(1)
-        if record["signature"] != signature:
+        record = records[record_id]
+        if RANK[record["severity"]] < floor or record["ts"] < cutoff:
             continue
         hits.append(rank_mod.make_hit(record))
     hits = rank_mod.order(hits)
     del hits[limit:]
-    hits = [hit for hit in hits if RANK[hit["severity"]] >= floor]
     cache.put(cache_key, hits)
     return hits

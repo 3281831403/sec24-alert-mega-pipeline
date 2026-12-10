@@ -1,17 +1,18 @@
 """Request journal and replay.
 
-Every accepted condition is appended to a journal as a copy of its four entries.
-Replay walks a journal and returns one answer per entry.  It runs against the
-run's own store so a replay of a long journal reuses the warm entries.
+Every accepted condition is appended to a journal as a copy of its four
+entries.  Replay walks a journal, or an explicitly supplied entry list, in the
+order it is given and returns one answer per entry.  It answers against a
+private store, so replaying a shuffled journal yields the same answers as the
+original order without warming, reading or mutating any run level state.
 
 One unit is charged per candidate examined; replay adds no charge of its own.
 """
 
 from __future__ import annotations
 
-import time
-
 from . import Meter
+from . import cache as cache_mod
 from . import query as query_mod
 
 SPEC_FIELDS = ("signature", "min_severity", "limit", "window")
@@ -25,9 +26,7 @@ def canonical_spec(spec):
 def record(state, spec):
     """Append an accepted condition to the state journal."""
     journal = state.setdefault("journal", [])
-    entry = canonical_spec(spec)
-    entry["at"] = round(time.time(), 6)
-    journal.append(entry)
+    journal.append(canonical_spec(spec))
     return len(journal)
 
 
@@ -42,13 +41,13 @@ def count(state):
 
 
 def replay(state, entries=None, meter=None):
-    """Answer every journal entry."""
+    """Answer every journal entry, in the order supplied."""
     meter = meter if meter is not None else Meter()
     source = journal(state) if entries is None else list(entries)
-    ordered = sorted(source, key=lambda entry: entry.get("signature", ""))
+    private_store = cache_mod.Cache(0)
     answers = []
-    for spec in ordered:
-        answers.append(query_mod.run(state["index"], state["cache"], spec, meter=meter))
+    for spec in source:
+        answers.append(query_mod.run(state["index"], private_store, spec, meter=meter))
     return answers
 
 

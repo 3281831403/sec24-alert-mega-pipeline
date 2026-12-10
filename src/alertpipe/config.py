@@ -1,13 +1,14 @@
 """Run configuration: shape, ranges and defaults.
 
-A configuration is a mapping with seven entries.  Missing entries are refused so
-a partially written file does not silently fall back to defaults; extra entries
-are tolerated so a file written for a newer release still loads.  Defaults live
-in one place and the default object is copied on the way out.
+A configuration is a mapping with exactly seven entries.  Missing or extra
+entries are refused so a partially written, or forward extended, file does not
+silently load.  Every numeric entry is type checked (booleans are not
+integers here) and range checked, the severity floor must name a known level
+and the audit flag must be a bool.  Defaults live in one place and the default
+object is copied on the way out.
 
-The version entry identifies the schema.  Legacy configurations are version 1
-and are handled by the migration stage; this stage accepts the mapping as long
-as the documented entries are present.
+The version entry identifies the schema.  The native schema is version 2;
+version 1 mappings belong to the migration stage and are refused here.
 """
 
 from __future__ import annotations
@@ -42,17 +43,35 @@ DEFAULTS = {
     "window_default": 86400,
     "min_severity": "low",
     "audit": True,
-    "version": 1,
+    "version": SCHEMA_VERSION,
 }
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def validate(config):
     """Return ``(ok, reason)`` for a configuration mapping."""
     if not isinstance(config, dict):
         return False, "bad_config"
-    for name in FIELDS:
-        if name not in config:
-            return False, "bad_keys"
+    if set(config) != set(FIELDS):
+        return False, "bad_keys"
+
+    if not _is_int(config["capacity"]) or not CAPACITY_MIN <= config["capacity"] <= CAPACITY_MAX:
+        return False, "bad_capacity"
+    if not _is_int(config["limit_max"]) or not LIMIT_MAX_MIN <= config["limit_max"] <= LIMIT_MAX_MAX:
+        return False, "bad_limit_max"
+    if not _is_int(config["top_n"]) or not TOP_N_MIN <= config["top_n"] <= TOP_N_MAX:
+        return False, "bad_top_n"
+    if not _is_int(config["window_default"]) or not WINDOW_MIN <= config["window_default"] <= WINDOW_MAX:
+        return False, "bad_window"
+    if config["min_severity"] not in RANK:
+        return False, "bad_severity"
+    if not isinstance(config["audit"], bool):
+        return False, "bad_audit"
+    if not _is_int(config["version"]) or config["version"] != SCHEMA_VERSION:
+        return False, "bad_version"
     return True, ""
 
 
