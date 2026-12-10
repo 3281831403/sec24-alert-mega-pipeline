@@ -4,13 +4,14 @@ Version 1 named its entries after the modules that happened to read them:
 
     cache_size, max_limit, top, window, severity, audit, schema
 
-Version 2 renamed all of them to describe what they control and moved the schema
-marker to ``version``:
+Version 2 renamed all of them to describe what they control and moved the
+schema marker to ``version``:
 
     capacity, limit_max, top_n, window_default, min_severity, audit, version
 
-``rollback`` is the inverse of ``upgrade``: the legacy mapping it produces is
-the mapping ``upgrade`` started from, entry for entry.
+``upgrade`` rewrites a version 1 mapping and stamps the result with the
+version 2 schema number; ``rollback`` is its exact inverse, so the legacy
+mapping it produces is the mapping ``upgrade`` started from, entry for entry.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 from . import config as config_mod
 
 SCHEMA_LEGACY = 1
+SCHEMA_MODERN = 2
 
 LEGACY_FIELDS = (
     "cache_size",
@@ -64,7 +66,7 @@ def upgrade(legacy):
         "window_default": legacy["window"],
         "min_severity": legacy["severity"],
         "audit": legacy["audit"],
-        "version": SCHEMA_LEGACY,
+        "version": SCHEMA_MODERN,
     }
 
 
@@ -73,15 +75,15 @@ def rollback(modern):
     if not isinstance(modern, dict):
         raise ValueError("modern:bad_shape")
     if is_legacy(modern):
-        legacy = modern
+        source = modern
     else:
-        legacy = {
-            "cache_size": modern.get("capacity", 0),
-            "max_limit": modern.get("limit_max", 50),
-            "top": modern.get("top_n", 3),
-            "window": modern.get("window_default", 86400),
-            "severity": modern.get("min_severity", "low"),
+        source = {
+            MODERN_TO_LEGACY["capacity"]: modern.get("capacity", 0),
+            MODERN_TO_LEGACY["limit_max"]: modern.get("limit_max", 50),
+            MODERN_TO_LEGACY["top_n"]: modern.get("top_n", 3),
+            MODERN_TO_LEGACY["window_default"]: modern.get("window_default", 86400),
+            MODERN_TO_LEGACY["min_severity"]: modern.get("min_severity", "low"),
             "audit": modern.get("audit", True),
             "schema": SCHEMA_LEGACY,
         }
-    return {name: legacy[name] for name in LEGACY_FIELDS}
+    return {name: source[name] for name in LEGACY_FIELDS}

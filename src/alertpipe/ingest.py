@@ -6,9 +6,9 @@ The collector hands over one text line per event with six pipe separated fields:
 
 Intake is the cheapest stage on purpose.  It splits the line and hands the
 fields on as raw strings so the next stage can canonicalise and validate them
-once, in one place.  A line that carries fewer than six fields is dropped with
-the ``bad_fields`` reason; surplus trailing fields are ignored so a collector
-that appends a free form comment does not cost the event.
+once, in one place.  A line whose field count is not exactly six is dropped
+with the ``bad_fields`` reason; neither a truncated line nor a line carrying
+surplus trailing fields reaches the normalising stage.
 
 Row order is acceptance order; the normalising stage assigns the record
 identifiers from that order.
@@ -26,21 +26,13 @@ FIELDS = ("ts", "signature", "severity", "src", "dst", "summary")
 
 
 def split_line(line):
-    """Return the six raw fields of a line, or ``None`` when it has too few."""
+    """Return the six raw fields of a line, or ``None`` when the count is wrong."""
     if not isinstance(line, str):
         return None
     parts = line.split("|")
-    if len(parts) < FIELD_COUNT:
+    if len(parts) != FIELD_COUNT:
         return None
-    parts = parts[:FIELD_COUNT]
-    return {
-        "ts": parts[0],
-        "signature": parts[1],
-        "severity": parts[2],
-        "src": parts[3],
-        "dst": parts[4],
-        "summary": parts[5],
-    }
+    return dict(zip(FIELDS, parts))
 
 
 def parse_lines(lines, meter=None):
@@ -53,7 +45,7 @@ def parse_lines(lines, meter=None):
     rows = []
     reasons = {}
     for line in lines:
-        meter.charge(4)
+        meter.charge(1)
         row = split_line(line)
         if row is None:
             reasons["bad_fields"] = reasons.get("bad_fields", 0) + 1
